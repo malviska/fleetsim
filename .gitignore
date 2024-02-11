@@ -1,0 +1,17 @@
+# build output
+build*/
+bin/
+obj/
+compile_commands.json
+
+# editors
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# run artifacts and recorded device logs (may contain real IMEIs)
+*.log
+!examples/*.log
+*.tar
+*.json
