@@ -1,0 +1,34 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(fleetsim
+  VERSION 0.1.0
+  DESCRIPTION "High-concurrency GT06 GPS tracker fleet simulator"
+  LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+option(FLEETSIM_BUILD_TESTS "Build the unit and end-to-end tests" ON)
+
+find_package(Threads REQUIRED)
+
+# Shared warning settings for every target.
+add_library(fleetsim_options INTERFACE)
+target_compile_options(fleetsim_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow)
+
+add_library(fleetcore STATIC
+  src/hex.cpp)
+target_include_directories(fleetcore PUBLIC include)
+target_compile_definitions(fleetcore PUBLIC FLEETSIM_VERSION="${PROJECT_VERSION}")
+target_link_libraries(fleetcore PUBLIC Threads::Threads fleetsim_options)
+
+if(FLEETSIM_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
