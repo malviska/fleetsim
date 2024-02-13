@@ -15,7 +15,7 @@ endif()
 include(GoogleTest)
 
 add_executable(fleetsim_tests
-  test_hex.cpp)
+  test_hex_imei.cpp)
 target_link_libraries(fleetsim_tests PRIVATE fleetcore GTest::gtest_main)
 target_compile_options(fleetsim_tests PRIVATE -Wno-shadow)  # gtest macros shadow freely
 gtest_discover_tests(fleetsim_tests DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 60)
