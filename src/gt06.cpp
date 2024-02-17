@@ -29,6 +29,15 @@ constexpr std::uint8_t kStopCr = 0x0D;
 constexpr std::uint8_t kStopLf = 0x0A;
 constexpr double kCoordScale = 1'800'000.0;  // degrees * 60 minutes * 30000
 
+std::uint16_t readU16(const std::uint8_t* p) noexcept {
+  return static_cast<std::uint16_t>((p[0] << 8) | p[1]);
+}
+
+std::uint32_t readU32(const std::uint8_t* p) noexcept {
+  return (std::uint32_t{p[0]} << 24) | (std::uint32_t{p[1]} << 16) | (std::uint32_t{p[2]} << 8) |
+         std::uint32_t{p[3]};
+}
+
 std::uint8_t* writeU16(std::uint8_t* p, std::uint16_t v) noexcept {
   *p++ = static_cast<std::uint8_t>(v >> 8);
   *p++ = static_cast<std::uint8_t>(v);
@@ -180,6 +189,56 @@ Frame buildHeartbeat(const TerminalStatus& status, std::uint16_t serial) noexcep
 
 Frame buildAck(std::uint8_t protocol, std::uint16_t serial) noexcept {
   return makeFrame(protocol, nullptr, 0, serial);
+}
+
+ParseStatus parseFrame(const std::uint8_t* data, std::size_t len, FrameView& out,
+                       bool verifyCrc) noexcept {
+  if (len == 0) return ParseStatus::kNeedMore;
+  if (data[0] != 0x78 && data[0] != 0x79) return ParseStatus::kInvalid;
+  if (len < 2) return ParseStatus::kNeedMore;
+  if (data[1] != data[0]) return ParseStatus::kInvalid;
+
+  const bool longForm = data[0] == 0x79;
+  const std::size_t header = longForm ? 4 : 3;  // start bits + length field
+  if (len < header) return ParseStatus::kNeedMore;
+
+  const std::size_t bodyLen = longForm ? readU16(data + 2) : data[2];
+  if (bodyLen < 5) return ParseStatus::kInvalid;  // protocol + serial + crc at minimum
+
+  const std::size_t total = header + bodyLen + 2;
+  if (len < total) return ParseStatus::kNeedMore;
+  if (data[total - 2] != kStopCr || data[total - 1] != kStopLf) return ParseStatus::kInvalid;
+
+  if (verifyCrc) {
+    const std::uint16_t expected = crcItu(data + 2, total - 6);
+    if (readU16(data + total - 4) != expected) return ParseStatus::kInvalid;
+  }
+
+  out.protocol = data[header];
+  out.serial = readU16(data + total - 6);
+  out.content = data + header + 1;
+  out.contentLen = bodyLen - 5;
+  out.frameLen = total;
+  return ParseStatus::kOk;
+}
+
+std::optional<GpsFix> decodeLocation(const FrameView& frame) noexcept {
+  const bool isLocation = frame.protocol == proto::kLocation || frame.protocol == proto::kAlarm ||
+                          frame.protocol == proto::kLocation2;
+  if (!isLocation || frame.contentLen < 18) return std::nullopt;
+
+  const std::uint8_t* c = frame.content;
+  GpsFix fix;
+  const std::int64_t days = daysFromCivil(2000 + c[0], c[1], c[2]);
+  fix.unixTime = days * 86400 + c[3] * 3600 + c[4] * 60 + c[5];
+  fix.satellites = c[6] & 0x0F;
+  const std::uint16_t flags = readU16(c + 16);
+  fix.latitude = readU32(c + 7) / kCoordScale * ((flags & (1U << 10)) ? 1.0 : -1.0);
+  fix.longitude = readU32(c + 11) / kCoordScale * ((flags & (1U << 11)) ? -1.0 : 1.0);
+  fix.speedKmh = c[15];
+  fix.courseDeg = flags & 0x3FFU;
+  fix.positioned = (flags & (1U << 12)) != 0;
+  return fix;
 }
 
 }  // namespace fleetsim::gt06
