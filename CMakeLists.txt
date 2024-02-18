@@ -25,7 +25,8 @@ target_compile_options(fleetsim_options INTERFACE -Wall -Wextra -Wpedantic -Wsha
 add_library(fleetcore STATIC
   src/gt06.cpp
   src/hex.cpp
-  src/imei.cpp)
+  src/imei.cpp
+  src/metrics.cpp)
 target_include_directories(fleetcore PUBLIC include)
 target_compile_definitions(fleetcore PUBLIC FLEETSIM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(fleetcore PUBLIC Threads::Threads fleetsim_options)
