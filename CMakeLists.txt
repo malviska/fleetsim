@@ -26,7 +26,9 @@ add_library(fleetcore STATIC
   src/gt06.cpp
   src/hex.cpp
   src/imei.cpp
-  src/metrics.cpp)
+  src/metrics.cpp
+  src/net.cpp
+  src/poller.cpp)
 target_include_directories(fleetcore PUBLIC include)
 target_compile_definitions(fleetcore PUBLIC FLEETSIM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(fleetcore PUBLIC Threads::Threads fleetsim_options)
