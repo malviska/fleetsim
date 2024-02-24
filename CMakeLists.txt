@@ -23,6 +23,7 @@ add_library(fleetsim_options INTERFACE)
 target_compile_options(fleetsim_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow)
 
 add_library(fleetcore STATIC
+  src/config.cpp
   src/gt06.cpp
   src/hex.cpp
   src/imei.cpp

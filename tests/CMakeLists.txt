@@ -15,6 +15,7 @@ endif()
 include(GoogleTest)
 
 add_executable(fleetsim_tests
+  test_config.cpp
   test_gt06.cpp
   test_hex_imei.cpp
   test_histogram.cpp
