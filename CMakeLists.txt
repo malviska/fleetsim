@@ -27,12 +27,20 @@ add_library(fleetcore STATIC
   src/gt06.cpp
   src/hex.cpp
   src/imei.cpp
+  src/log.cpp
   src/metrics.cpp
   src/net.cpp
-  src/poller.cpp)
+  src/poller.cpp
+  src/simulator.cpp
+  src/worker.cpp)
 target_include_directories(fleetcore PUBLIC include)
 target_compile_definitions(fleetcore PUBLIC FLEETSIM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(fleetcore PUBLIC Threads::Threads fleetsim_options)
+
+add_executable(fleetsim apps/fleetsim.cpp)
+target_link_libraries(fleetsim PRIVATE fleetcore)
+
+install(TARGETS fleetsim RUNTIME DESTINATION bin)
 
 if(FLEETSIM_BUILD_TESTS)
   enable_testing()

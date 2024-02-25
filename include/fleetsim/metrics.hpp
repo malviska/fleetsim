@@ -70,6 +70,26 @@ class LatencyHistogram {
   std::atomic<Nanos> max_{0};
 };
 
+/// Per-worker simulator metrics. Cache-line aligned so workers never false-share.
+struct alignas(64) SimMetrics {
+  Gauge online;
+  Gauge connecting;
+  Counter connects;
+  Counter reconnects;
+  Counter connectFailures;
+  Counter connectTimeouts;
+  Counter disconnects;
+  Counter framesSent;
+  Counter bytesSent;
+  Counter framesReceived;
+  Counter bytesReceived;
+  Counter acks;
+  Counter backpressureDrops;
+  LatencyHistogram ackLatency;   ///< send -> matching server ACK
+  LatencyHistogram scheduleLag;  ///< how late each send fired vs. its schedule
+  LatencyHistogram connectTime;  ///< connect() start -> handshake complete
+};
+
 /// Human-friendly formatting helpers used by reports.
 std::string formatDuration(Nanos ns);   // "850us", "1.23ms", "2.50s"
 std::string formatCount(double value);  // "950", "12.3k", "1.05M"
