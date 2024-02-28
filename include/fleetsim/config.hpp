@@ -39,6 +39,15 @@ struct SimConfig {
   bool quiet = false;
 };
 
+struct SinkConfig {
+  std::string bind = "0.0.0.0";
+  std::uint16_t port = kDefaultPort;
+  unsigned threads = 0;  ///< 0 = one per hardware thread
+  bool ack = true;
+  Nanos statsInterval = kSecond;
+  bool quiet = false;
+};
+
 /// Outcome of parsing argv: a config, or an exit request (help/version/error) with a message.
 template <typename Config>
 struct ParseResult {
@@ -48,8 +57,10 @@ struct ParseResult {
 };
 
 ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv);
+ParseResult<SinkConfig> parseSinkArgs(int argc, const char* const* argv);
 
 std::string simUsage();
+std::string sinkUsage();
 
 /// "250ms", "10s", "1.5m", "2h", "500us"; a bare number means seconds.
 std::optional<Nanos> parseDuration(std::string_view text);

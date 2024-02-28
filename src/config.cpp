@@ -230,6 +230,25 @@ Examples
 )";
 }
 
+std::string sinkUsage() {
+  return R"(fleetsink )" FLEETSIM_VERSION R"( - minimal GT06 server for local load tests
+
+Usage: fleetsink [options]
+
+  -b, --bind ADDR           listen address                       [0.0.0.0]
+  -p, --port PORT           listen port (0 = pick a free one)    [5023]
+  -t, --threads N           event-loop threads                   [CPU count]
+      --no-ack              never acknowledge login/heartbeat frames
+      --stats-interval DUR  live stats period                    [1s]
+  -q, --quiet               only print the final summary
+  -h, --help
+      --version
+
+Validates every frame (framing + CRC-ITU), counts frames by type and answers
+login, heartbeat and alarm frames the way a real GT06 server does.
+)";
+}
+
 ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv) {
   SimConfig c;
   ArgReader args(argc, argv);
@@ -292,6 +311,33 @@ ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv) {
   if (c.imeiBase + c.devices > kImeiBodyLimit) {
     return {std::nullopt, 2, "fleetsim: --imei-base + --devices exceeds 14 IMEI digits"};
   }
+  return {c, 0, {}};
+}
+
+ParseResult<SinkConfig> parseSinkArgs(int argc, const char* const* argv) {
+  SinkConfig c;
+  ArgReader args(argc, argv);
+  while (args.next()) {
+    if (args.is("--help", "-h")) return {std::nullopt, 0, sinkUsage()};
+    if (args.is("--version")) return {std::nullopt, 0, "fleetsink " FLEETSIM_VERSION};
+
+    if (args.is("--bind", "-b")) {
+      args.text(c.bind);
+    } else if (args.is("--port", "-p")) {
+      args.count(c.port, 0, 65535);
+    } else if (args.is("--threads", "-t")) {
+      args.count(c.threads, 1, 1024);
+    } else if (args.is("--no-ack")) {
+      if (args.flag()) c.ack = false;
+    } else if (args.is("--stats-interval")) {
+      args.duration(c.statsInterval);
+    } else if (args.is("--quiet", "-q")) {
+      if (args.flag()) c.quiet = true;
+    } else {
+      args.unknown();
+    }
+  }
+  if (args.failed()) return {std::nullopt, 2, "fleetsink: " + args.error()};
   return {c, 0, {}};
 }
 

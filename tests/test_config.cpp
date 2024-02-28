@@ -78,3 +78,12 @@ TEST(SimArgs, HelpAndVersionExitCleanly) {
   EXPECT_NE(help.message.find("Usage"), std::string::npos);
   EXPECT_EQ(parse({"--version"}).exitCode, 0);
 }
+
+TEST(SinkArgs, Parses) {
+  const char* argv[] = {"fleetsink", "-p", "0", "--no-ack", "-t", "2"};
+  const auto r = parseSinkArgs(6, argv);
+  ASSERT_TRUE(r.config) << r.message;
+  EXPECT_EQ(r.config->port, 0);
+  EXPECT_FALSE(r.config->ack);
+  EXPECT_EQ(r.config->threads, 2U);
+}
