@@ -216,6 +216,8 @@ Fleet
 Run
   -d, --duration DUR        stop after DUR                       [until Ctrl-C]
       --connect-timeout DUR                                      [5s]
+      --backoff-min DUR     first reconnect delay                [500ms]
+      --backoff-max DUR     reconnect delay ceiling              [30s]
       --stats-interval DUR  live stats period                    [1s]
       --json FILE           write a JSON summary when done
   -q, --quiet               only print the final summary
@@ -295,6 +297,10 @@ ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv) {
       args.duration(c.duration);
     } else if (args.is("--connect-timeout")) {
       args.duration(c.connectTimeout);
+    } else if (args.is("--backoff-min")) {
+      args.duration(c.backoffMin);
+    } else if (args.is("--backoff-max")) {
+      args.duration(c.backoffMax);
     } else if (args.is("--stats-interval")) {
       args.duration(c.statsInterval);
     } else if (args.is("--json")) {
@@ -308,6 +314,9 @@ ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv) {
   if (args.failed()) return {std::nullopt, 2, "fleetsim: " + args.error()};
 
   if (c.interval < kMillisecond) return {std::nullopt, 2, "fleetsim: --interval must be >= 1ms"};
+  if (c.backoffMin > c.backoffMax) {
+    return {std::nullopt, 2, "fleetsim: --backoff-min must not exceed --backoff-max"};
+  }
   if (c.imeiBase + c.devices > kImeiBodyLimit) {
     return {std::nullopt, 2, "fleetsim: --imei-base + --devices exceeds 14 IMEI digits"};
   }

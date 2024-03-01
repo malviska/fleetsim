@@ -68,6 +68,7 @@ TEST(SimArgs, ReportsErrors) {
   EXPECT_EQ(parse({"--interval", "0"}).exitCode, 2);
   EXPECT_EQ(parse({"--center", "95,10"}).exitCode, 2);
   EXPECT_EQ(parse({"--quiet=yes"}).exitCode, 2);
+  EXPECT_EQ(parse({"--backoff-min", "10s", "--backoff-max", "1s"}).exitCode, 2);
   EXPECT_NE(parse({"--devices", "abc"}).message.find("--devices"), std::string::npos);
 }
 

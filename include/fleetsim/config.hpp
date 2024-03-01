@@ -32,6 +32,8 @@ struct SimConfig {
   double centerLon = -46.6333;
   double radiusKm = 25;
   Nanos connectTimeout = 5 * kSecond;
+  Nanos backoffMin = 500 * kMillisecond;
+  Nanos backoffMax = 30 * kSecond;
   Nanos statsInterval = kSecond;
   std::string jsonPath;
   std::uint64_t seed = 0;

@@ -15,7 +15,6 @@ namespace {
 constexpr std::size_t kRecvChunk = 64 * 1024;
 constexpr int kMaxReadsPerEvent = 8;      // fairness between devices on one worker
 constexpr int kMaxPollTimeoutMs = 100;    // re-check the stop flag at least this often
-constexpr Nanos kRetryDelay = kSecond;
 constexpr double kKmPerDegree = 111.32;
 constexpr double kRadians = std::numbers::pi / 180.0;
 
@@ -173,6 +172,7 @@ void Worker::finishConnect(Device& d, Nanos now) {
   metrics_.connectTime.record(now - d.connectStarted);
   if (d.everConnected) metrics_.reconnects.add();
   d.everConnected = true;
+  d.failures = 0;
   d.wantWrite = false;
   poller_.modify(d.fd, keyOf(d), true, false);
 
@@ -193,8 +193,15 @@ void Worker::scheduleRetry(Device& d, Nanos now) {
     setState(d, State::kDone);
     return;
   }
+  // Exponential backoff with "equal jitter": half of the delay is fixed, half random.
+  // Spreads a reconnect storm after a server restart without starving any device.
+  ++d.failures;
+  const auto exponent = std::min<std::uint32_t>(d.failures - 1, 20);
+  const Nanos ceiling = std::min<Nanos>(cfg_.backoffMax, cfg_.backoffMin << exponent);
+  const Nanos delay =
+      ceiling / 2 + static_cast<Nanos>(rng_.uniform() * static_cast<double>(ceiling / 2));
   setState(d, State::kBackoff);
-  schedule(d, now + kRetryDelay);
+  schedule(d, now + delay);
 }
 
 void Worker::closeSocket(Device& d) {

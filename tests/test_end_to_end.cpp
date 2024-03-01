@@ -6,6 +6,7 @@
 #include <chrono>
 #include <thread>
 
+#include "fleetsim/net.hpp"
 #include "fleetsim/simulator.hpp"
 #include "fleetsim/sink.hpp"
 
@@ -32,6 +33,16 @@ SimConfig simConfig(std::uint16_t port, std::size_t devices) {
   c.seed = 1;
   c.seedSet = true;
   return c;
+}
+
+/// Asks the OS for a currently free TCP port.
+std::uint16_t freePort() {
+  std::string error;
+  const auto ep = net::resolve("127.0.0.1", 0, error);
+  const int fd = net::listenTcp(*ep, 1);
+  const std::uint16_t port = net::localPort(fd);
+  net::closeFd(fd);
+  return port;
 }
 
 }  // namespace
@@ -67,4 +78,49 @@ TEST(EndToEnd, SyntheticFleetConnectsReportsAndGetsAcked) {
   EXPECT_EQ(t.invalidBytes, 0U);  // every frame passed framing + CRC checks
   EXPECT_GE(t.locations, 200U * 8);
   EXPECT_LE(t.frames, s.framesSent);
+}
+
+TEST(EndToEnd, DevicesReconnectWhenServerComesBack) {
+  const std::uint16_t port = freePort();
+
+  SimConfig cfg = simConfig(port, 50);
+  cfg.interval = 100 * kMillisecond;
+  cfg.heartbeat = 0;
+  cfg.backoffMin = 20 * kMillisecond;
+  cfg.backoffMax = 100 * kMillisecond;
+  cfg.duration = 2 * kSecond;
+
+  Simulator sim(cfg);
+  std::string error;
+  ASSERT_TRUE(sim.prepare(error)) << error;
+  std::atomic<bool> stop{false};
+  SimSummary s;
+  std::thread runner([&] { s = sim.run(stop, nullptr); });
+
+  // The server is down for the first 500ms, so every device has to back off and retry.
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  Sink sink(sinkConfig(port));
+  ASSERT_TRUE(sink.start(error)) << error;
+  runner.join();
+
+  EXPECT_GT(s.connectFailures, 50U);
+  EXPECT_EQ(s.connects, 50U);
+  EXPECT_EQ(s.peakOnline, 50);
+  EXPECT_EQ(sink.totals().logins, 50U);
+}
+
+TEST(EndToEnd, UnreachableServerFailsCleanly) {
+  SimConfig cfg = simConfig(freePort(), 10);
+  cfg.duration = 300 * kMillisecond;
+  cfg.backoffMin = 10 * kMillisecond;
+  cfg.backoffMax = 50 * kMillisecond;
+
+  Simulator sim(cfg);
+  std::string error;
+  ASSERT_TRUE(sim.prepare(error)) << error;
+  std::atomic<bool> stop{false};
+  const SimSummary s = sim.run(stop, nullptr);
+  EXPECT_EQ(s.connects, 0U);
+  EXPECT_GT(s.connectFailures, 10U);
+  EXPECT_EQ(s.online, 0);
 }

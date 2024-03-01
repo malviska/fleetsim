@@ -67,7 +67,8 @@ class Worker {
     bool wantWrite = false;
     bool everConnected = false;
     std::uint16_t serial = 1;
-      Nanos due = 0;               ///< deadline of the live timer
+    std::uint32_t failures = 0;  ///< consecutive; drives exponential backoff
+    Nanos due = 0;               ///< deadline of the live timer
     Nanos connectStarted = 0;
     Nanos nextReport = 0;
     Nanos nextHeartbeat = 0;
