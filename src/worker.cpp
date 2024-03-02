@@ -182,8 +182,12 @@ void Worker::finishConnect(Device& d, Nanos now) {
   trackAck(d, gt06::proto::kLogin, serial, now);
   if (!transmit(d, login.data(), login.size, now)) return;
 
-  d.nextReport = now + jittered(cfg_.interval);
-  d.nextHeartbeat = now + cfg_.heartbeat;
+  // Random phase per device, so a fleet that connected together does not report in lockstep.
+  d.nextReport = now + static_cast<Nanos>(rng_.uniform() * static_cast<double>(cfg_.interval));
+  if (cfg_.heartbeat > 0) {
+    d.nextHeartbeat =
+        now + static_cast<Nanos>(rng_.uniform() * static_cast<double>(cfg_.heartbeat));
+  }
   d.lastMove = now;
   scheduleNextTick(d);
 }
