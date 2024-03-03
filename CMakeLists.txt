@@ -31,6 +31,7 @@ add_library(fleetcore STATIC
   src/metrics.cpp
   src/net.cpp
   src/poller.cpp
+  src/replay.cpp
   src/simulator.cpp
   src/sink.cpp
   src/worker.cpp)

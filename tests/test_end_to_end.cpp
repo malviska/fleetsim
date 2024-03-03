@@ -27,6 +27,7 @@ SimConfig simConfig(std::uint16_t port, std::size_t devices) {
   SimConfig c;
   c.port = port;
   c.devices = devices;
+  c.devicesSet = true;
   c.threads = 2;
   c.rampUp = 0;
   c.quiet = true;

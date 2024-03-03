@@ -9,6 +9,7 @@
 
 #include "fleetsim/config.hpp"
 #include "fleetsim/metrics.hpp"
+#include "fleetsim/replay.hpp"
 #include "fleetsim/worker.hpp"
 
 namespace fleetsim {
@@ -32,6 +33,7 @@ struct SimSummary {
   std::uint64_t bytesReceived = 0;
   std::uint64_t acks = 0;
   std::uint64_t backpressureDrops = 0;
+  std::uint64_t devicesFinished = 0;
   LatencyHistogram::Snapshot ackLatency;
   LatencyHistogram::Snapshot scheduleLag;
   LatencyHistogram::Snapshot connectTime;
@@ -45,10 +47,10 @@ class Simulator {
   Simulator(const Simulator&) = delete;
   Simulator& operator=(const Simulator&) = delete;
 
-  /// Resolves the server address and builds the device list.
+  /// Resolves addresses, loads replay data and builds the device list.
   bool prepare(std::string& error);
 
-  /// Runs until the duration elapses or `stop` becomes true.
+  /// Runs until the duration elapses, `stop` becomes true, or every replay has finished.
   /// Prints a banner and live stats to `out` unless it is null or the config is quiet.
   SimSummary run(std::atomic<bool>& stop, std::ostream* out);
 
@@ -59,6 +61,7 @@ class Simulator {
 
   SimConfig cfg_;
   SimShared shared_;
+  ReplayData replay_;
   std::vector<DeviceSpec> specs_;
   std::vector<std::unique_ptr<SimMetrics>> metrics_;
   unsigned threads_ = 1;

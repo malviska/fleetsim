@@ -38,12 +38,37 @@ bool Simulator::prepare(std::string& error) {
   if (!remote) return false;
   shared_.remote = *remote;
 
+  if (!cfg_.replayFile.empty()) {
+    ReplayLoadStats stats;
+    auto data = loadReplayFile(cfg_.replayFile, stats, error);
+    if (!data) return false;
+    replay_ = std::move(*data);
+    if (!cfg_.devicesSet) cfg_.devices = replay_.tracks.size();
+    if (!cfg_.heartbeatSet) cfg_.heartbeat = 0;  // recorded traffic carries its own heartbeats
+    if (!cfg_.quiet) {
+      std::fprintf(stderr,
+                   "replay: %zu frames from %zu devices (%zu lines, %zu skipped, %zu login frames "
+                   "dropped)\n",
+                   stats.messages, replay_.tracks.size(), stats.lines, stats.skippedLines,
+                   stats.loginFrames);
+    }
+  }
+
+  const std::size_t tracks = replay_.tracks.size();
   specs_.clear();
   specs_.reserve(cfg_.devices);
   for (std::size_t i = 0; i < cfg_.devices; ++i) {
     DeviceSpec spec;
     spec.globalIndex = static_cast<std::uint32_t>(i);
-    spec.terminalId = *gt06::encodeTerminalId(makeImei(cfg_.imeiBase, i));
+    std::string imei;
+    if (tracks > 0) {
+      // Reuse recorded tracks under fresh IMEIs to amplify a small capture.
+      spec.replayTrack = static_cast<std::int32_t>(i % tracks);
+      imei = i < tracks ? replay_.tracks[i].imei : makeImei(cfg_.imeiBase, i);
+    } else {
+      imei = makeImei(cfg_.imeiBase, i);
+    }
+    spec.terminalId = *gt06::encodeTerminalId(imei);
     specs_.push_back(spec);
   }
 
@@ -69,6 +94,7 @@ SimSummary Simulator::run(std::atomic<bool>& stop, std::ostream* out) {
   for (std::size_t i = 0; i < specs_.size(); ++i) shards[i % threads_].push_back(specs_[i]);
 
   shared_.config = &cfg_;
+  shared_.replay = replay_.tracks.empty() ? nullptr : &replay_;
   shared_.stop = &stop;
   shared_.startTime = monotonicNow();
   shared_.startWall = static_cast<std::int64_t>(std::time(nullptr));
@@ -83,9 +109,12 @@ SimSummary Simulator::run(std::atomic<bool>& stop, std::ostream* out) {
   }
 
   if (live) {
+    const std::string mode =
+        shared_.replay ? "replay of " + std::to_string(replay_.tracks.size()) + " tracks"
+                       : "synthetic GPS";
     *out << "fleetsim " FLEETSIM_VERSION " | " << cfg_.devices << " devices -> "
          << shared_.remote.toString() << " | " << threads_ << " threads (" << net::Poller::backend()
-         << ") | synthetic GPS every " << formatDuration(cfg_.interval) << ", heartbeat "
+         << ") | " << mode << " every " << formatDuration(cfg_.interval) << ", heartbeat "
          << (cfg_.heartbeat > 0 ? formatDuration(cfg_.heartbeat) : "off") << ", ramp-up "
          << (cfg_.rampUp > 0 ? formatCount(cfg_.rampUp) + "/s" : "unlimited") << "\n\n"
          << line("%8s %8s %8s %9s %10s %8s %9s %9s %9s %7s\n", "time", "online", "connect",
@@ -172,6 +201,7 @@ SimSummary Simulator::collect() const {
     s.bytesReceived += m->bytesReceived.get();
     s.acks += m->acks.get();
     s.backpressureDrops += m->backpressureDrops.get();
+    s.devicesFinished += m->devicesFinished.get();
     s.ackLatency.merge(m->ackLatency.snapshot());
     s.scheduleLag.merge(m->scheduleLag.snapshot());
     s.connectTime.merge(m->connectTime.snapshot());
@@ -211,6 +241,9 @@ void printSummary(const SimSummary& s, std::ostream& out) {
   if (s.backpressureDrops > 0) {
     out << line("  backpressure      %s frames dropped (server not reading fast enough)\n",
                 withThousands(s.backpressureDrops).c_str());
+  }
+  if (s.devicesFinished > 0) {
+    out << line("  replays finished  %s devices\n", withThousands(s.devicesFinished).c_str());
   }
   out.flush();
 }

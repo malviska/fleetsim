@@ -85,6 +85,7 @@ struct alignas(64) SimMetrics {
   Counter bytesReceived;
   Counter acks;
   Counter backpressureDrops;
+  Counter devicesFinished;
   LatencyHistogram ackLatency;   ///< send -> matching server ACK
   LatencyHistogram scheduleLag;  ///< how late each send fired vs. its schedule
   LatencyHistogram connectTime;  ///< connect() start -> handshake complete

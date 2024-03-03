@@ -10,6 +10,7 @@
 #include "fleetsim/metrics.hpp"
 #include "fleetsim/net.hpp"
 #include "fleetsim/poller.hpp"
+#include "fleetsim/replay.hpp"
 #include "fleetsim/rng.hpp"
 #include "fleetsim/timer_queue.hpp"
 
@@ -19,12 +20,14 @@ namespace fleetsim {
 struct DeviceSpec {
   std::uint32_t globalIndex = 0;
   gt06::TerminalId terminalId{};
+  std::int32_t replayTrack = -1;  ///< index into ReplayData::tracks; -1 = synthetic GPS
 };
 
 /// Read-only state shared by every worker.
 struct SimShared {
   const SimConfig* config = nullptr;
   net::Endpoint remote;
+  const ReplayData* replay = nullptr;
   Nanos startTime = 0;         ///< monotonic time of t=0
   std::int64_t startWall = 0;  ///< wall-clock seconds at t=0, for GPS timestamps
   const std::atomic<bool>* stop = nullptr;
@@ -38,7 +41,7 @@ class Worker {
   Worker(const SimShared& shared, std::vector<DeviceSpec> specs, std::uint64_t seed,
          SimMetrics& metrics);
 
-  /// Runs until stop is requested.
+  /// Runs until stop is requested or every device has finished its replay.
   void run();
 
   bool finished() const noexcept { return finished_.load(std::memory_order_acquire); }
@@ -77,7 +80,8 @@ class Worker {
     double lon = 0;
     double speedKmh = 0;
     double courseDeg = 0;
-      net::OutboundBuffer outbound;
+    std::size_t cursor = 0;  ///< next replay message
+    net::OutboundBuffer outbound;
     gt06::StreamDecoder decoder;
     std::array<PendingAck, 8> pending{};  ///< ring of frames awaiting an ACK
     std::uint8_t pendingHead = 0;
@@ -95,12 +99,14 @@ class Worker {
   void connect(Device& d, Nanos now);
   void finishConnect(Device& d, Nanos now);
   void scheduleRetry(Device& d, Nanos now);
+  void finish(Device& d);
   void closeSocket(Device& d);
   void setState(Device& d, State next);
 
   // traffic
   void onTick(Device& d, Nanos now);
   bool sendReport(Device& d, Nanos now);
+  bool sendReplay(Device& d, Nanos now);
   bool sendHeartbeat(Device& d, Nanos now);
   bool transmit(Device& d, const std::uint8_t* data, std::size_t len, Nanos now);
   void flush(Device& d, Nanos now);

@@ -43,20 +43,24 @@ TEST(SimArgs, Defaults) {
   EXPECT_EQ(r.config->host, "127.0.0.1");
   EXPECT_EQ(r.config->port, 5023);
   EXPECT_EQ(r.config->devices, 1000U);
+  EXPECT_FALSE(r.config->devicesSet);
 }
 
 TEST(SimArgs, ParsesLongShortAndInlineForms) {
   const auto r = parse({"-H", "10.0.0.5", "--port=6000", "-n", "10k", "--interval", "500ms",
-                        "--heartbeat=0", "--center", "40.71,-74.0", "-q", "-r", "2.5k"});
+                        "--heartbeat=0", "--center", "40.71,-74.0", "--replay-loop", "-q",
+                        "-r", "2.5k"});
   ASSERT_TRUE(r.config) << r.message;
   const SimConfig& c = *r.config;
   EXPECT_EQ(c.host, "10.0.0.5");
   EXPECT_EQ(c.port, 6000);
   EXPECT_EQ(c.devices, 10'000U);
+  EXPECT_TRUE(c.devicesSet);
   EXPECT_EQ(c.interval, 500 * kMillisecond);
   EXPECT_EQ(c.heartbeat, 0);
   EXPECT_DOUBLE_EQ(c.centerLat, 40.71);
   EXPECT_DOUBLE_EQ(c.centerLon, -74.0);
+  EXPECT_TRUE(c.replayLoop);
   EXPECT_TRUE(c.quiet);
   EXPECT_DOUBLE_EQ(c.rampUp, 2500);
 }

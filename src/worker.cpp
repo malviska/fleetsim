@@ -208,6 +208,12 @@ void Worker::scheduleRetry(Device& d, Nanos now) {
   schedule(d, now + delay);
 }
 
+void Worker::finish(Device& d) {
+  closeSocket(d);
+  metrics_.devicesFinished.add();
+  setState(d, State::kDone);
+}
+
 void Worker::closeSocket(Device& d) {
   if (d.fd >= 0) {
     net::closeFd(d.fd);  // also removes it from epoll/kqueue
@@ -249,6 +255,8 @@ void Worker::onTick(Device& d, Nanos now) {
 }
 
 bool Worker::sendReport(Device& d, Nanos now) {
+  if (d.spec.replayTrack >= 0) return sendReplay(d, now);
+
   moveDevice(d, now);
   gt06::GpsFix fix;
   fix.unixTime = shared_.startWall + (now - shared_.startTime) / kSecond;
@@ -264,6 +272,26 @@ bool Worker::sendReport(Device& d, Nanos now) {
 
   const gt06::Frame frame = gt06::buildLocation(fix, cell, d.serial++);
   return transmit(d, frame.data(), frame.size, now);
+}
+
+bool Worker::sendReplay(Device& d, Nanos now) {
+  const ReplayData& replay = *shared_.replay;
+  const ReplayData::Track& track = replay.tracks[static_cast<std::size_t>(d.spec.replayTrack)];
+  if (d.cursor >= track.messages.size()) {
+    if (!cfg_.replayLoop || track.messages.empty()) {
+      finish(d);
+      return false;
+    }
+    d.cursor = 0;
+  }
+  const ReplayData::Message& msg = track.messages[d.cursor++];
+  if (msg.expectsAck) trackAck(d, msg.protocol, msg.serial, now);
+  if (!transmit(d, replay.bytes(msg), msg.length, now)) return false;
+  if (d.cursor >= track.messages.size() && !cfg_.replayLoop) {
+    finish(d);
+    return false;
+  }
+  return true;
 }
 
 bool Worker::sendHeartbeat(Device& d, Nanos now) {

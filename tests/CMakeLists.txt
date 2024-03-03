@@ -20,6 +20,7 @@ add_executable(fleetsim_tests
   test_gt06.cpp
   test_hex_imei.cpp
   test_histogram.cpp
+  test_replay.cpp
   test_timer_queue.cpp)
 target_link_libraries(fleetsim_tests PRIVATE fleetcore GTest::gtest_main)
 target_compile_options(fleetsim_tests PRIVATE -Wno-shadow)  # gtest macros shadow freely

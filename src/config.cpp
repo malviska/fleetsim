@@ -205,13 +205,20 @@ Fleet
   -n, --devices N           number of devices (accepts 10k, 1M)  [1000]
   -t, --threads N           worker threads                       [CPU count]
   -i, --interval DUR        location report period per device    [10s]
-      --heartbeat DUR       heartbeat period, 0 = off            [60s]
+      --heartbeat DUR       heartbeat period, 0 = off            [60s, replay: off]
       --jitter FRAC         +/- random fraction on each period   [0.1]
   -r, --ramp-up RATE        new connections per second, 0 = all  [1000]
       --imei-base N         14-digit IMEI body of device #0      [00100000000000]
       --center LAT,LON      center of the simulated fleet        [-23.5505,-46.6333]
       --radius KM           roaming radius around the center     [25]
       --seed N              PRNG seed for reproducible runs
+
+Replay
+      --replay FILE         replay recorded frames ("<imei> <hex>" per line)
+                            instead of synthetic GPS; with -n larger than the
+                            number of recorded devices, tracks are reused under
+                            new IMEIs
+      --replay-loop         restart each track when it ends
 
 Run
   -d, --duration DUR        stop after DUR                       [until Ctrl-C]
@@ -229,6 +236,7 @@ Durations accept ns, us, ms, s, m, h (a bare number means seconds).
 Examples
   fleetsim -n 10k -i 1s                       # 10,000 devices, 1 report/s each
   fleetsim -H 10.0.0.5 -n 20k -r 5000
+  fleetsim --replay records.log -n 5000 -i 200ms --replay-loop -d 10m
 )";
 }
 
@@ -263,13 +271,13 @@ ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv) {
     } else if (args.is("--port", "-p")) {
       args.count(c.port, 1, 65535);
     } else if (args.is("--devices", "-n")) {
-      args.count(c.devices, 1, 10'000'000);
+      if (args.count(c.devices, 1, 10'000'000)) c.devicesSet = true;
     } else if (args.is("--threads", "-t")) {
       args.count(c.threads, 1, 1024);
     } else if (args.is("--interval", "-i")) {
       args.duration(c.interval);
     } else if (args.is("--heartbeat")) {
-      args.duration(c.heartbeat, true);
+      if (args.duration(c.heartbeat, true)) c.heartbeatSet = true;
     } else if (args.is("--jitter")) {
       args.number(c.jitter, 0.0, 0.9);
     } else if (args.is("--ramp-up", "-r")) {
@@ -293,6 +301,10 @@ ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv) {
       args.number(c.radiusKm, 0.1, 5000);
     } else if (args.is("--seed")) {
       if (args.count(c.seed, 0, UINT64_MAX)) c.seedSet = true;
+    } else if (args.is("--replay")) {
+      args.text(c.replayFile);
+    } else if (args.is("--replay-loop")) {
+      if (args.flag()) c.replayLoop = true;
     } else if (args.is("--duration", "-d")) {
       args.duration(c.duration);
     } else if (args.is("--connect-timeout")) {

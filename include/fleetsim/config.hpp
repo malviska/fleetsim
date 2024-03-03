@@ -21,12 +21,16 @@ struct SimConfig {
   std::string host = "127.0.0.1";
   std::uint16_t port = kDefaultPort;
   std::size_t devices = 1000;
+  bool devicesSet = false;
   unsigned threads = 0;                   ///< 0 = one per hardware thread
   Nanos interval = 10 * kSecond;          ///< location report period per device
   Nanos heartbeat = 60 * kSecond;         ///< 0 disables heartbeats
+  bool heartbeatSet = false;              ///< replay mode defaults to no synthetic heartbeats
   double jitter = 0.1;                    ///< +/- fraction applied to each report period
   double rampUp = 1000;                   ///< new connections per second; 0 = all at once
   Nanos duration = 0;                     ///< 0 = until interrupted
+  std::string replayFile;
+  bool replayLoop = false;
   std::uint64_t imeiBase = kDefaultImeiBase;
   double centerLat = -23.5505;  ///< default fleet area: São Paulo
   double centerLon = -46.6333;
