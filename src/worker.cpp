@@ -1,5 +1,7 @@
 #include "fleetsim/worker.hpp"
 
+#include <sys/socket.h>
+
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -15,6 +17,7 @@ namespace {
 constexpr std::size_t kRecvChunk = 64 * 1024;
 constexpr int kMaxReadsPerEvent = 8;      // fairness between devices on one worker
 constexpr int kMaxPollTimeoutMs = 100;    // re-check the stop flag at least this often
+constexpr Nanos kCloseTimeout = 2 * kSecond;
 constexpr double kKmPerDegree = 111.32;
 constexpr double kRadians = std::numbers::pi / 180.0;
 
@@ -97,6 +100,7 @@ void Worker::handleEvent(const net::PollEvent& event, Nanos now) {
       finishConnect(d, now);
       break;
     case State::kOnline:
+    case State::kClosing:
       if (event.readable && !onReadable(d, now)) return;
       if (event.writable && d.wantWrite) flush(d, now);
       break;
@@ -118,6 +122,10 @@ void Worker::onTimer(Device& d, Nanos now) {
       break;
     case State::kOnline:
       onTick(d, now);
+      break;
+    case State::kClosing:  // server never closed its side; give up waiting
+      closeSocket(d);
+      setState(d, State::kDone);
       break;
     case State::kDone:
       break;
@@ -208,10 +216,12 @@ void Worker::scheduleRetry(Device& d, Nanos now) {
   schedule(d, now + delay);
 }
 
-void Worker::finish(Device& d) {
-  closeSocket(d);
-  metrics_.devicesFinished.add();
-  setState(d, State::kDone);
+void Worker::beginClose(Device& d, Nanos now) {
+  // Half-close instead of close(): if unread ACKs sat in our receive buffer, close()
+  // would send an RST and the server could lose the last frames we sent.
+  setState(d, State::kClosing);
+  if (d.outbound.empty()) ::shutdown(d.fd, SHUT_WR);  // else flush() does it once drained
+  schedule(d, now + kCloseTimeout);
 }
 
 void Worker::closeSocket(Device& d) {
@@ -227,11 +237,15 @@ void Worker::closeSocket(Device& d) {
 
 void Worker::setState(Device& d, State next) {
   if (d.state == next) return;
+  const auto connected = [](State s) { return s == State::kOnline || s == State::kClosing; };
   if (d.state == State::kConnecting) metrics_.connecting.add(-1);
   if (next == State::kConnecting) metrics_.connecting.add(1);
-  if (d.state == State::kOnline) metrics_.online.add(-1);
-  if (next == State::kOnline) metrics_.online.add(1);
-  if (next == State::kDone) --active_;
+  if (connected(d.state) && !connected(next)) metrics_.online.add(-1);
+  if (!connected(d.state) && connected(next)) metrics_.online.add(1);
+  if (next == State::kDone) {
+    --active_;
+    if (d.state == State::kClosing) metrics_.devicesFinished.add();  // replay completed
+  }
   d.state = next;
 }
 
@@ -279,7 +293,7 @@ bool Worker::sendReplay(Device& d, Nanos now) {
   const ReplayData::Track& track = replay.tracks[static_cast<std::size_t>(d.spec.replayTrack)];
   if (d.cursor >= track.messages.size()) {
     if (!cfg_.replayLoop || track.messages.empty()) {
-      finish(d);
+      beginClose(d, now);
       return false;
     }
     d.cursor = 0;
@@ -288,7 +302,7 @@ bool Worker::sendReplay(Device& d, Nanos now) {
   if (msg.expectsAck) trackAck(d, msg.protocol, msg.serial, now);
   if (!transmit(d, replay.bytes(msg), msg.length, now)) return false;
   if (d.cursor >= track.messages.size() && !cfg_.replayLoop) {
-    finish(d);
+    beginClose(d, now);
     return false;
   }
   return true;
@@ -339,6 +353,7 @@ void Worker::flush(Device& d, Nanos now) {
     return;
   }
   setWriteInterest(d, false);
+  if (d.state == State::kClosing) ::shutdown(d.fd, SHUT_WR);
 }
 
 bool Worker::onReadable(Device& d, Nanos now) {
@@ -354,11 +369,15 @@ bool Worker::onReadable(Device& d, Nanos now) {
     if (n < 0 && n == -EINTR) continue;
     if (n < 0 && net::wouldBlock(static_cast<int>(-n))) return true;
 
-    // EOF or error: the server dropped us.
+    // EOF or error. While closing this is the expected end of the session.
     closeSocket(d);
-    metrics_.disconnects.add();
-    if (n < 0) log::errnoOnce("recv", static_cast<int>(-n));
-    scheduleRetry(d, now);
+    if (d.state == State::kClosing) {
+      setState(d, State::kDone);
+    } else {
+      metrics_.disconnects.add();
+      if (n < 0) log::errnoOnce("recv", static_cast<int>(-n));
+      scheduleRetry(d, now);
+    }
     return false;
   }
   return true;

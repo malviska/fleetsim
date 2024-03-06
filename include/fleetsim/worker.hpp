@@ -51,6 +51,7 @@ class Worker {
     kIdle,        ///< waiting for its ramp-up slot
     kConnecting,  ///< non-blocking connect in flight
     kOnline,      ///< logged in, reporting on schedule
+    kClosing,     ///< replay finished; FIN sent, draining until the server closes
     kBackoff,     ///< waiting to reconnect
     kDone,
   };
@@ -99,7 +100,7 @@ class Worker {
   void connect(Device& d, Nanos now);
   void finishConnect(Device& d, Nanos now);
   void scheduleRetry(Device& d, Nanos now);
-  void finish(Device& d);
+  void beginClose(Device& d, Nanos now);
   void closeSocket(Device& d);
   void setState(Device& d, State next);
 

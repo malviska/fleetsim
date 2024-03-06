@@ -4,8 +4,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <fstream>
 #include <thread>
 
+#include "fleetsim/gt06.hpp"
+#include "fleetsim/hex.hpp"
 #include "fleetsim/net.hpp"
 #include "fleetsim/simulator.hpp"
 #include "fleetsim/sink.hpp"
@@ -79,6 +83,49 @@ TEST(EndToEnd, SyntheticFleetConnectsReportsAndGetsAcked) {
   EXPECT_EQ(t.invalidBytes, 0U);  // every frame passed framing + CRC checks
   EXPECT_GE(t.locations, 200U * 8);
   EXPECT_LE(t.frames, s.framesSent);
+}
+
+TEST(EndToEnd, ReplayIsDeliveredExactlyAndAmplified) {
+  // 3 recorded devices x 5 frames, replayed by 7 simulated devices.
+  const std::string path = ::testing::TempDir() + "fleetsim_replay_test.log";
+  {
+    std::ofstream log(path);
+    for (int dev = 0; dev < 3; ++dev) {
+      const std::string imei = "86800000000000" + std::to_string(dev);
+      for (std::uint16_t i = 0; i < 5; ++i) {
+        const gt06::Frame f = i == 2 ? gt06::buildHeartbeat({}, i) : gt06::buildLocation({}, {}, i);
+        log << imei << ' ' << toHex(f.data(), f.size) << '\n';
+      }
+    }
+  }
+
+  Sink sink(sinkConfig());
+  std::string error;
+  ASSERT_TRUE(sink.start(error)) << error;
+
+  SimConfig cfg = simConfig(sink.port(), 7);
+  cfg.replayFile = path;
+  cfg.interval = 10 * kMillisecond;
+  cfg.heartbeat = 50 * kMillisecond;  // ignored: replay mode sends only recorded heartbeats
+  cfg.duration = 10 * kSecond;  // upper bound; the run ends when every replay finishes
+
+  Simulator sim(cfg);
+  ASSERT_TRUE(sim.prepare(error)) << error;
+  std::atomic<bool> stop{false};
+  const SimSummary s = sim.run(stop, nullptr);
+  std::remove(path.c_str());
+
+  EXPECT_LT(s.elapsedSeconds, 5.0);
+  EXPECT_EQ(s.devicesFinished, 7U);
+  EXPECT_EQ(s.framesSent, 7U * (1 + 5));  // login + 5 recorded frames each
+  EXPECT_EQ(s.acks, 7U * 2);              // login + the recorded heartbeat
+
+  // Devices half-close and wait for the server's FIN, so nothing is lost in flight.
+  const SinkTotals t = sink.totals();
+  EXPECT_EQ(t.logins, 7U);
+  EXPECT_EQ(t.locations, 7U * 4);
+  EXPECT_EQ(t.heartbeats, 7U);
+  EXPECT_EQ(t.invalidBytes, 0U);
 }
 
 TEST(EndToEnd, DevicesReconnectWhenServerComesBack) {
