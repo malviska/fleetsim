@@ -15,6 +15,7 @@ namespace fleetsim {
 
 namespace {
 constexpr std::uint64_t kListenKey = ~std::uint64_t{0};
+constexpr int kMaxAcceptsPerWakeup = 64;  // share new connections between loops
 constexpr int kMaxReadsPerEvent = 8;
 }  // namespace
 
@@ -60,7 +61,7 @@ class Sink::Loop {
   }
 
   void acceptSome() {
-    for (;;) {
+    for (int i = 0; i < kMaxAcceptsPerWakeup; ++i) {
       const int fd = net::acceptConnection(listenFd_);
       if (fd < 0) {
         if (!net::wouldBlock(-fd) && -fd != EINTR && -fd != ECONNABORTED) {
