@@ -48,8 +48,8 @@ TEST(SimArgs, Defaults) {
 
 TEST(SimArgs, ParsesLongShortAndInlineForms) {
   const auto r = parse({"-H", "10.0.0.5", "--port=6000", "-n", "10k", "--interval", "500ms",
-                        "--heartbeat=0", "--center", "40.71,-74.0", "--replay-loop", "-q",
-                        "-r", "2.5k"});
+                        "--heartbeat=0", "--bind", "10.0.1.1,10.0.1.2", "--center",
+                        "40.71,-74.0", "--replay-loop", "-q", "-r", "2.5k"});
   ASSERT_TRUE(r.config) << r.message;
   const SimConfig& c = *r.config;
   EXPECT_EQ(c.host, "10.0.0.5");
@@ -58,6 +58,7 @@ TEST(SimArgs, ParsesLongShortAndInlineForms) {
   EXPECT_TRUE(c.devicesSet);
   EXPECT_EQ(c.interval, 500 * kMillisecond);
   EXPECT_EQ(c.heartbeat, 0);
+  EXPECT_EQ(c.bindAddresses, (std::vector<std::string>{"10.0.1.1", "10.0.1.2"}));
   EXPECT_DOUBLE_EQ(c.centerLat, 40.71);
   EXPECT_DOUBLE_EQ(c.centerLon, -74.0);
   EXPECT_TRUE(c.replayLoop);

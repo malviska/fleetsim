@@ -24,12 +24,14 @@ struct Endpoint {
   std::string toString() const;
 };
 
-/// Resolves a numeric address or DNS name (IPv4 preferred).
-std::optional<Endpoint> resolve(const std::string& host, std::uint16_t port, std::string& error);
+/// Resolves a numeric address or DNS name. `family` may be AF_UNSPEC (IPv4 preferred).
+std::optional<Endpoint> resolve(const std::string& host, std::uint16_t port, std::string& error,
+                                int family = AF_UNSPEC);
 
-/// Opens a non-blocking TCP socket (TCP_NODELAY, no SIGPIPE) and starts connecting.
-/// Returns the fd (connected or in progress), or -errno.
-int startConnect(const Endpoint& remote) noexcept;
+/// Opens a non-blocking TCP socket (TCP_NODELAY, no SIGPIPE), optionally binds it to `local`,
+/// and starts connecting. Returns the fd (connected or in progress), or -errno.
+/// The source port is picked by the kernel at connect() time.
+int startConnect(const Endpoint& remote, const Endpoint* local) noexcept;
 
 /// The socket's pending error (SO_ERROR). 0 means a non-blocking connect succeeded.
 int pendingError(int fd) noexcept;

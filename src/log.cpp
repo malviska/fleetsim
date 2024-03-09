@@ -13,8 +13,8 @@ namespace {
 const char* hintFor(int err) {
   switch (err) {
     case EADDRNOTAVAIL:
-      return "out of ephemeral ports; widen the local port range "
-             "(net.ipv4.ip_local_port_range)";
+      return "out of ephemeral ports for this source address; spread connections with --bind "
+             "or widen the local port range";
     case EMFILE:
     case ENFILE:
       return "file descriptor limit reached; raise it with `ulimit -n`";

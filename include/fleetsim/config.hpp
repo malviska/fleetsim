@@ -31,6 +31,7 @@ struct SimConfig {
   Nanos duration = 0;                     ///< 0 = until interrupted
   std::string replayFile;
   bool replayLoop = false;
+  std::vector<std::string> bindAddresses;  ///< source IPs; devices are spread round-robin
   std::uint64_t imeiBase = kDefaultImeiBase;
   double centerLat = -23.5505;  ///< default fleet area: São Paulo
   double centerLon = -46.6333;

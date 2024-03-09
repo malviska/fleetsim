@@ -143,8 +143,12 @@ void Worker::closeAll() {
 // Connection lifecycle
 
 void Worker::connect(Device& d, Nanos now) {
+  const auto& locals = shared_.localAddresses;
+  const net::Endpoint* local =
+      locals.empty() ? nullptr : &locals[d.spec.globalIndex % locals.size()];
+
   d.connectStarted = now;
-  const int fd = net::startConnect(shared_.remote);
+  const int fd = net::startConnect(shared_.remote, local);
   if (fd < 0) {
     metrics_.connectFailures.add();
     log::errnoOnce("connect", -fd);

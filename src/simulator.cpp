@@ -38,6 +38,12 @@ bool Simulator::prepare(std::string& error) {
   if (!remote) return false;
   shared_.remote = *remote;
 
+  for (const std::string& address : cfg_.bindAddresses) {
+    auto local = net::resolve(address, 0, error, remote->family());
+    if (!local) return false;
+    shared_.localAddresses.push_back(*local);
+  }
+
   if (!cfg_.replayFile.empty()) {
     ReplayLoadStats stats;
     auto data = loadReplayFile(cfg_.replayFile, stats, error);
@@ -116,7 +122,11 @@ SimSummary Simulator::run(std::atomic<bool>& stop, std::ostream* out) {
          << shared_.remote.toString() << " | " << threads_ << " threads (" << net::Poller::backend()
          << ") | " << mode << " every " << formatDuration(cfg_.interval) << ", heartbeat "
          << (cfg_.heartbeat > 0 ? formatDuration(cfg_.heartbeat) : "off") << ", ramp-up "
-         << (cfg_.rampUp > 0 ? formatCount(cfg_.rampUp) + "/s" : "unlimited") << "\n\n"
+         << (cfg_.rampUp > 0 ? formatCount(cfg_.rampUp) + "/s" : "unlimited");
+    if (!shared_.localAddresses.empty()) {
+      *out << "\n         sources: " << shared_.localAddresses.size() << " addresses";
+    }
+    *out << "\n\n"
          << line("%8s %8s %8s %9s %10s %8s %9s %9s %9s %7s\n", "time", "online", "connect",
                  "msg/s", "out/s", "ack/s", "ack p50", "ack p99", "lag p99", "errors");
     out->flush();

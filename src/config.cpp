@@ -200,6 +200,8 @@ Usage: fleetsim [options]
 Target
   -H, --host HOST           server address or DNS name           [127.0.0.1]
   -p, --port PORT           server port                          [5023]
+      --bind IP[,IP...]     source addresses to spread connections over
+                            (each IP gives another ~28k-64k ephemeral ports)
 
 Fleet
   -n, --devices N           number of devices (accepts 10k, 1M)  [1000]
@@ -235,7 +237,7 @@ Durations accept ns, us, ms, s, m, h (a bare number means seconds).
 
 Examples
   fleetsim -n 10k -i 1s                       # 10,000 devices, 1 report/s each
-  fleetsim -H 10.0.0.5 -n 20k -r 5000
+  fleetsim -H 10.0.0.5 -n 100k --bind 10.0.1.1,10.0.1.2 -r 5000
   fleetsim --replay records.log -n 5000 -i 200ms --replay-loop -d 10m
 )";
 }
@@ -270,6 +272,9 @@ ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv) {
       args.text(c.host);
     } else if (args.is("--port", "-p")) {
       args.count(c.port, 1, 65535);
+    } else if (args.is("--bind")) {
+      std::string list;
+      if (args.text(list)) c.bindAddresses = splitList(list);
     } else if (args.is("--devices", "-n")) {
       if (args.count(c.devices, 1, 10'000'000)) c.devicesSet = true;
     } else if (args.is("--threads", "-t")) {

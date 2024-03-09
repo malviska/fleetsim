@@ -10,6 +10,12 @@
 #include <cstdio>
 #include <cstring>
 
+// Defer ephemeral-port selection from bind() to connect(), so binding to a source
+// address does not exhaust ports per source IP instead of per 4-tuple (Linux >= 4.2).
+#ifndef IP_BIND_ADDRESS_NO_PORT
+#define IP_BIND_ADDRESS_NO_PORT 24
+#endif
+
 namespace fleetsim::net {
 
 namespace {
@@ -51,9 +57,10 @@ std::string Endpoint::toString() const {
   return out;
 }
 
-std::optional<Endpoint> resolve(const std::string& host, std::uint16_t port, std::string& error) {
+std::optional<Endpoint> resolve(const std::string& host, std::uint16_t port, std::string& error,
+                                int family) {
   addrinfo hints{};
-  hints.ai_family = AF_UNSPEC;
+  hints.ai_family = family;
   hints.ai_socktype = SOCK_STREAM;
   hints.ai_flags = AI_NUMERICSERV;
   addrinfo* results = nullptr;
@@ -77,10 +84,20 @@ std::optional<Endpoint> resolve(const std::string& host, std::uint16_t port, std
   return ep;
 }
 
-int startConnect(const Endpoint& remote) noexcept {
+int startConnect(const Endpoint& remote, const Endpoint* local) noexcept {
   const int fd = openStreamSocket(remote.family());
   if (fd < 0) return fd;
   configureStream(fd);
+
+  if (local != nullptr) {
+    const int one = 1;
+    setsockopt(fd, IPPROTO_IP, IP_BIND_ADDRESS_NO_PORT, &one, sizeof(one));
+    if (::bind(fd, local->addr(), local->length) < 0) {
+      const int err = errno;
+      ::close(fd);
+      return -err;
+    }
+  }
 
   if (::connect(fd, remote.addr(), remote.length) < 0 && errno != EINPROGRESS) {
     const int err = errno;
