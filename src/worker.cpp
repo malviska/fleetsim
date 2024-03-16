@@ -424,6 +424,13 @@ void Worker::moveDevice(Device& d, Nanos now) {
   if (rng_.uniform() < 0.03) d.speedKmh = 0;
   d.courseDeg = std::fmod(d.courseDeg + rng_.normal() * 12.0 + 360.0, 360.0);
 
+  // Steer back towards the center when leaving the operating area.
+  const double northKm = (d.lat - cfg_.centerLat) * kKmPerDegree;
+  const double eastKm = (d.lon - cfg_.centerLon) * kKmPerDegree * std::cos(d.lat * kRadians);
+  if (std::hypot(northKm, eastKm) > cfg_.radiusKm) {
+    d.courseDeg = std::fmod(std::atan2(-eastKm, -northKm) / kRadians + 360.0, 360.0);
+  }
+
   const double km = d.speedKmh * dt / 3600.0;
   d.lat += km * std::cos(d.courseDeg * kRadians) / kKmPerDegree;
   d.lon += km * std::sin(d.courseDeg * kRadians) / (kKmPerDegree * std::cos(d.lat * kRadians));
