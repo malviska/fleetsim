@@ -6,6 +6,11 @@ Telematics servers have to hold tens of thousands of always-connected trackers. 
 fleet at such a server (synthetic vehicles driving around a city, or replayed recorded traffic) and
 measures connection rate, throughput and ACK latency, so you can see what breaks first.
 
+```
+$ fleetsim -n 20k -i 1s -r 5k
+fleetsim 1.0.0 | 20000 devices -> 127.0.0.1:5023 | 8 threads (epoll) | synthetic GPS every 1.00s, heartbeat 60.00s, ramp-up 5.0k/s
+```
+
 ## Features
 
 - One epoll event loop per thread, each owning a shard of devices end to end: no locks on the

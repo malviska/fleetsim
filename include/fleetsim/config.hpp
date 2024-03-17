@@ -10,7 +10,7 @@
 #include "fleetsim/imei.hpp"
 
 #ifndef FLEETSIM_VERSION
-#define FLEETSIM_VERSION "0.1.0"
+#define FLEETSIM_VERSION "1.0.0"
 #endif
 
 namespace fleetsim {
