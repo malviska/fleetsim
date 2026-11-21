@@ -15,12 +15,22 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(FLEETSIM_BUILD_TESTS "Build the unit and end-to-end tests" ON)
+option(FLEETSIM_WERROR "Treat compiler warnings as errors" OFF)
+set(FLEETSIM_SANITIZE "" CACHE STRING "Sanitizers to enable, e.g. address,undefined or thread")
 
 find_package(Threads REQUIRED)
 
-# Shared warning settings for every target.
+# Shared warning / sanitizer settings for every target.
 add_library(fleetsim_options INTERFACE)
 target_compile_options(fleetsim_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow)
+if(FLEETSIM_WERROR)
+  target_compile_options(fleetsim_options INTERFACE -Werror)
+endif()
+if(FLEETSIM_SANITIZE)
+  target_compile_options(fleetsim_options INTERFACE
+    -fsanitize=${FLEETSIM_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+  target_link_options(fleetsim_options INTERFACE -fsanitize=${FLEETSIM_SANITIZE})
+endif()
 
 add_library(fleetcore STATIC
   src/config.cpp
