@@ -17,6 +17,7 @@ namespace {
 constexpr std::size_t kRecvChunk = 64 * 1024;
 constexpr int kMaxReadsPerEvent = 8;      // fairness between devices on one worker
 constexpr int kMaxPollTimeoutMs = 100;    // re-check the stop flag at least this often
+constexpr int kMaxTimersPerIteration = 512;  // bounded timer work keeps socket I/O responsive
 constexpr Nanos kCloseTimeout = 2 * kSecond;
 constexpr double kKmPerDegree = 111.32;
 constexpr double kRadians = std::numbers::pi / 180.0;
@@ -80,7 +81,11 @@ int Worker::pollTimeoutMs(Nanos now) const {
 }
 
 void Worker::runDueTimers(Nanos now) {
-  while (!timers_.empty() && timers_.top().deadline <= now) {
+  // A budget per iteration: during a fast ramp-up thousands of connects can be due at once,
+  // and draining them all before polling again would starve handshakes and ACKs (which then
+  // hit their timeouts). Leftover timers run on the next pass, after a zero-timeout poll.
+  for (int budget = kMaxTimersPerIteration;
+       budget > 0 && !timers_.empty() && timers_.top().deadline <= now; --budget) {
     const TimerEntry entry = timers_.top();
     timers_.pop();
     Device& d = devices_[entry.id];
