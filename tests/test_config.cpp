@@ -77,6 +77,22 @@ TEST(SimArgs, ReportsErrors) {
   EXPECT_NE(parse({"--devices", "abc"}).message.find("--devices"), std::string::npos);
 }
 
+TEST(SimArgs, SourcePorts) {
+  const auto range = parse({"--source-ports", "20000-30000"});
+  ASSERT_TRUE(range.config) << range.message;
+  EXPECT_EQ(range.config->sourcePortLo, 20000);
+  EXPECT_EQ(range.config->sourcePortHi, 30000);
+  EXPECT_FALSE(range.config->kernelPorts);
+
+  const auto kernel = parse({"--source-ports", "kernel"});
+  ASSERT_TRUE(kernel.config);
+  EXPECT_TRUE(kernel.config->kernelPorts);
+
+  EXPECT_EQ(parse({"--source-ports", "30000-20000"}).exitCode, 2);
+  EXPECT_EQ(parse({"--source-ports", "0-100"}).exitCode, 2);
+  EXPECT_EQ(parse({"--source-ports", "1000"}).exitCode, 2);
+}
+
 TEST(SimArgs, HelpAndVersionExitCleanly) {
   const auto help = parse({"--help"});
   EXPECT_FALSE(help.config);

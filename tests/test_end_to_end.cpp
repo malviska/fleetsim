@@ -157,6 +157,27 @@ TEST(EndToEnd, DevicesReconnectWhenServerComesBack) {
   EXPECT_EQ(sink.totals().logins, 50U);
 }
 
+TEST(EndToEnd, BindsEachDeviceToItsOwnSourcePort) {
+  Sink sink(sinkConfig());
+  std::string error;
+  ASSERT_TRUE(sink.start(error)) << error;
+
+  SimConfig cfg = simConfig(sink.port(), 40);
+  cfg.bindAddresses = {"127.0.0.1"};
+  cfg.sourcePortLo = 47000;
+  cfg.sourcePortHi = 47999;
+  cfg.interval = 100 * kMillisecond;
+  cfg.duration = 500 * kMillisecond;
+
+  Simulator sim(cfg);
+  ASSERT_TRUE(sim.prepare(error)) << error;
+  std::atomic<bool> stop{false};
+  const SimSummary s = sim.run(stop, nullptr);
+  EXPECT_EQ(s.connects, 40U);
+  EXPECT_EQ(s.connectFailures, 0U);
+  EXPECT_EQ(sink.totals().logins, 40U);
+}
+
 TEST(EndToEnd, UnreachableServerFailsCleanly) {
   SimConfig cfg = simConfig(freePort(), 10);
   cfg.duration = 300 * kMillisecond;

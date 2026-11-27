@@ -28,6 +28,8 @@ struct SimShared {
   const SimConfig* config = nullptr;
   net::Endpoint remote;
   std::vector<net::Endpoint> localAddresses;
+  std::uint16_t sourcePortLo = 0;  ///< 0 = kernel-assigned source ports
+  std::uint16_t sourcePortHi = 0;
   const ReplayData* replay = nullptr;
   Nanos startTime = 0;         ///< monotonic time of t=0
   std::int64_t startWall = 0;  ///< wall-clock seconds at t=0, for GPS timestamps

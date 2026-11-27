@@ -61,7 +61,37 @@ int openStreamSocket(int family) noexcept {
 #endif
 }
 
+void setPort(Endpoint& ep, std::uint16_t port) noexcept {
+  if (ep.family() == AF_INET) {
+    reinterpret_cast<sockaddr_in*>(&ep.storage)->sin_port = htons(port);
+  } else if (ep.family() == AF_INET6) {
+    reinterpret_cast<sockaddr_in6*>(&ep.storage)->sin6_port = htons(port);
+  }
+}
+
 }  // namespace
+
+std::pair<std::uint16_t, std::uint16_t> ephemeralPortRange() noexcept {
+  unsigned lo = 0;
+  unsigned hi = 0;
+#if defined(__linux__)
+  if (FILE* f = std::fopen("/proc/sys/net/ipv4/ip_local_port_range", "r")) {
+    if (std::fscanf(f, "%u %u", &lo, &hi) != 2) lo = hi = 0;
+    std::fclose(f);
+  }
+#elif defined(__APPLE__)
+  int first = 0;
+  int last = 0;
+  std::size_t size = sizeof(int);
+  if (sysctlbyname("net.inet.ip.portrange.first", &first, &size, nullptr, 0) == 0 &&
+      sysctlbyname("net.inet.ip.portrange.last", &last, &size, nullptr, 0) == 0) {
+    lo = static_cast<unsigned>(first);
+    hi = static_cast<unsigned>(last);
+  }
+#endif
+  if (lo == 0 || hi <= lo || hi > 65535) return {49152, 65535};  // IANA dynamic range
+  return {static_cast<std::uint16_t>(lo), static_cast<std::uint16_t>(hi)};
+}
 
 std::uint16_t Endpoint::port() const noexcept {
   if (family() == AF_INET) return ntohs(reinterpret_cast<const sockaddr_in*>(&storage)->sin_port);
@@ -115,17 +145,25 @@ std::optional<Endpoint> resolve(const std::string& host, std::uint16_t port, std
   return ep;
 }
 
-int startConnect(const Endpoint& remote, const Endpoint* local) noexcept {
+int startConnect(const Endpoint& remote, const Endpoint* local, std::uint16_t localPort) noexcept {
   const int fd = openStreamSocket(remote.family());
   if (fd < 0) return fd;
   configureStream(fd);
 
   if (local != nullptr) {
-#if defined(IP_BIND_ADDRESS_NO_PORT)
+    Endpoint source = *local;
     const int one = 1;
-    setsockopt(fd, IPPROTO_IP, IP_BIND_ADDRESS_NO_PORT, &one, sizeof(one));
+    if (localPort != 0) {
+      // Explicit port: O(1) bind, no kernel port search. SO_REUSEADDR lets a reconnect
+      // reuse its own port while the previous connection sits in TIME_WAIT.
+      setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+      setPort(source, localPort);
+    } else {
+#if defined(IP_BIND_ADDRESS_NO_PORT)
+      setsockopt(fd, IPPROTO_IP, IP_BIND_ADDRESS_NO_PORT, &one, sizeof(one));
 #endif
-    if (::bind(fd, local->addr(), local->length) < 0) {
+    }
+    if (::bind(fd, source.addr(), source.length) < 0) {
       const int err = errno;
       ::close(fd);
       return -err;

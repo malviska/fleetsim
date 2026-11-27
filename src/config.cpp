@@ -202,6 +202,8 @@ Target
   -p, --port PORT           server port                          [5023]
       --bind IP[,IP...]     source addresses to spread connections over
                             (each IP gives another ~28k-64k ephemeral ports)
+      --source-ports LO-HI  source ports assigned per device with --bind,
+                            or 'kernel' to let connect() pick  [OS ephemeral range]
 
 Fleet
   -n, --devices N           number of devices (accepts 10k, 1M)  [1000]
@@ -275,6 +277,25 @@ ParseResult<SimConfig> parseSimArgs(int argc, const char* const* argv) {
     } else if (args.is("--bind")) {
       std::string list;
       if (args.text(list)) c.bindAddresses = splitList(list);
+    } else if (args.is("--source-ports")) {
+      std::string text;
+      if (args.text(text)) {
+        const auto dash = text.find('-');
+        std::uint64_t lo = 0;
+        std::uint64_t hi = 0;
+        if (dash != std::string::npos) {
+          lo = parseCount(text.substr(0, dash)).value_or(0);
+          hi = parseCount(text.substr(dash + 1)).value_or(0);
+        }
+        if (text == "kernel") {
+          c.kernelPorts = true;
+        } else if (lo < 1 || hi > 65535 || lo > hi) {
+          args.fail("invalid --source-ports '" + text + "' (expected LO-HI or 'kernel')");
+        } else {
+          c.sourcePortLo = static_cast<std::uint16_t>(lo);
+          c.sourcePortHi = static_cast<std::uint16_t>(hi);
+        }
+      }
     } else if (args.is("--devices", "-n")) {
       if (args.count(c.devices, 1, 10'000'000)) c.devicesSet = true;
     } else if (args.is("--threads", "-t")) {
