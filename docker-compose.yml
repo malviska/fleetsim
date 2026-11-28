@@ -1,0 +1,23 @@
+# One-command demo: a GT06 sink plus 10,000 simulated trackers.
+#   docker compose up --build
+services:
+  sink:
+    build: .
+    image: fleetsim:latest
+    entrypoint: ["fleetsink"]
+    command: ["--port", "5023"]
+    ulimits:
+      nofile: { soft: 1048576, hard: 1048576 }
+
+  sim:
+    image: fleetsim:latest
+    depends_on: [sink]
+    command:
+      - --host=sink
+      - --port=5023
+      - --devices=10k
+      - --interval=1s
+      - --heartbeat=30s
+      - --ramp-up=2k
+    ulimits:
+      nofile: { soft: 1048576, hard: 1048576 }

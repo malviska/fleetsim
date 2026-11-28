@@ -1,0 +1,8 @@
+.git
+.github
+.vscode
+build*
+bin
+obj
+*.log
+*.tar

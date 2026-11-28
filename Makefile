@@ -2,7 +2,7 @@
 BUILD ?= build
 TYPE  ?= Release
 
-.PHONY: all test asan tsan clean
+.PHONY: all test asan tsan clean docker demo
 
 all:
 	cmake -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=$(TYPE)
@@ -18,6 +18,12 @@ asan:
 tsan:
 	cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DFLEETSIM_SANITIZE=thread
 	cmake --build build-tsan -j && ctest --test-dir build-tsan --output-on-failure
+
+docker:
+	docker build -t fleetsim:latest .
+
+demo:
+	docker compose up --build
 
 clean:
 	rm -rf build build-asan build-tsan
