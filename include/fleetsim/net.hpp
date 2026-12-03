@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fleetsim::net {
@@ -30,8 +31,15 @@ std::optional<Endpoint> resolve(const std::string& host, std::uint16_t port, std
 
 /// Opens a non-blocking TCP socket (TCP_NODELAY, no SIGPIPE), optionally binds it to `local`,
 /// and starts connecting. Returns the fd (connected or in progress), or -errno.
-/// The source port is picked by the kernel at connect() time.
-int startConnect(const Endpoint& remote, const Endpoint* local) noexcept;
+///
+/// With `localPort` == 0 the kernel picks the source port at connect() time. That search is
+/// O(ports in use) once a source IP's range is half full (Linux scans the even half first),
+/// so callers opening tens of thousands of sockets per IP should pass an explicit port.
+int startConnect(const Endpoint& remote, const Endpoint* local,
+                 std::uint16_t localPort = 0) noexcept;
+
+/// The OS ephemeral port range (falls back to the IANA range 49152-65535).
+std::pair<std::uint16_t, std::uint16_t> ephemeralPortRange() noexcept;
 
 /// The socket's pending error (SO_ERROR). 0 means a non-blocking connect succeeded.
 int pendingError(int fd) noexcept;

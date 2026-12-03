@@ -10,7 +10,7 @@
 #include "fleetsim/imei.hpp"
 
 #ifndef FLEETSIM_VERSION
-#define FLEETSIM_VERSION "1.0.0"
+#define FLEETSIM_VERSION "2.0.0"
 #endif
 
 namespace fleetsim {
@@ -32,6 +32,9 @@ struct SimConfig {
   std::string replayFile;
   bool replayLoop = false;
   std::vector<std::string> bindAddresses;  ///< source IPs; devices are spread round-robin
+  std::uint16_t sourcePortLo = 0;  ///< explicit source ports with --bind; 0 = OS ephemeral range
+  std::uint16_t sourcePortHi = 0;
+  bool kernelPorts = false;        ///< let the kernel pick source ports even with --bind
   std::uint64_t imeiBase = kDefaultImeiBase;
   double centerLat = -23.5505;  ///< default fleet area: São Paulo
   double centerLon = -46.6333;

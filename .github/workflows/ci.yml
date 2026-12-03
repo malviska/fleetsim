@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    name: ${{ matrix.os }} / ${{ matrix.config.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        config:
+          - { name: release, flags: "-DCMAKE_BUILD_TYPE=Release -DFLEETSIM_WERROR=ON" }
+          - { name: asan-ubsan, flags: "-DCMAKE_BUILD_TYPE=RelWithDebInfo -DFLEETSIM_SANITIZE=address,undefined" }
+        include:
+          - os: ubuntu-latest
+            config: { name: tsan, flags: "-DCMAKE_BUILD_TYPE=RelWithDebInfo -DFLEETSIM_SANITIZE=thread" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y ninja-build; else brew install ninja; fi
+      - name: Allow TSan on newer kernels
+        if: matrix.config.name == 'tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: cmake -S . -B build -G Ninja ${{ matrix.config.flags }}
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  smoke:
+    name: docker smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t fleetsim:ci .
+      - name: 2,000 devices for 10s against fleetsink
+        run: |
+          docker network create fleet
+          docker run -d --name sink --network fleet --entrypoint fleetsink fleetsim:ci
+          docker run --rm --network fleet fleetsim:ci \
+            --host sink -n 2k -i 500ms --heartbeat 2s -r 2k -d 10s

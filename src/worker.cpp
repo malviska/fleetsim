@@ -17,6 +17,7 @@ namespace {
 constexpr std::size_t kRecvChunk = 64 * 1024;
 constexpr int kMaxReadsPerEvent = 8;      // fairness between devices on one worker
 constexpr int kMaxPollTimeoutMs = 100;    // re-check the stop flag at least this often
+constexpr int kMaxTimersPerIteration = 512;  // bounded timer work keeps socket I/O responsive
 constexpr Nanos kCloseTimeout = 2 * kSecond;
 constexpr double kKmPerDegree = 111.32;
 constexpr double kRadians = std::numbers::pi / 180.0;
@@ -80,7 +81,11 @@ int Worker::pollTimeoutMs(Nanos now) const {
 }
 
 void Worker::runDueTimers(Nanos now) {
-  while (!timers_.empty() && timers_.top().deadline <= now) {
+  // A budget per iteration: during a fast ramp-up thousands of connects can be due at once,
+  // and draining them all before polling again would starve handshakes and ACKs (which then
+  // hit their timeouts). Leftover timers run on the next pass, after a zero-timeout poll.
+  for (int budget = kMaxTimersPerIteration;
+       budget > 0 && !timers_.empty() && timers_.top().deadline <= now; --budget) {
     const TimerEntry entry = timers_.top();
     timers_.pop();
     Device& d = devices_[entry.id];
@@ -147,8 +152,21 @@ void Worker::connect(Device& d, Nanos now) {
   const net::Endpoint* local =
       locals.empty() ? nullptr : &locals[d.spec.globalIndex % locals.size()];
 
+  // With source addresses, each device owns a fixed (ip, port): device i uses IP i % N and
+  // port lo + i / N. The kernel's own search becomes O(n) once half a range is in use.
+  std::uint16_t port = 0;
+  if (local != nullptr && shared_.sourcePortLo != 0) {
+    const std::uint32_t slot = d.spec.globalIndex / static_cast<std::uint32_t>(locals.size());
+    const std::uint32_t span = std::uint32_t{shared_.sourcePortHi} - shared_.sourcePortLo + 1;
+    port = static_cast<std::uint16_t>(shared_.sourcePortLo + slot % span);
+  }
+
   d.connectStarted = now;
-  const int fd = net::startConnect(shared_.remote, local);
+  int fd = net::startConnect(shared_.remote, local, port);
+  if (port != 0 && (fd == -EADDRINUSE || fd == -EADDRNOTAVAIL)) {
+    // Port held by another process, or our previous connection is still in TIME_WAIT.
+    fd = net::startConnect(shared_.remote, local, 0);
+  }
   if (fd < 0) {
     metrics_.connectFailures.add();
     log::errnoOnce("connect", -fd);

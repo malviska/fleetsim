@@ -1,6 +1,7 @@
 #include "fleetsim/net.hpp"
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/tcp.h>
 #include <sys/resource.h>
@@ -10,9 +11,13 @@
 #include <cstdio>
 #include <cstring>
 
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
+
 // Defer ephemeral-port selection from bind() to connect(), so binding to a source
 // address does not exhaust ports per source IP instead of per 4-tuple (Linux >= 4.2).
-#ifndef IP_BIND_ADDRESS_NO_PORT
+#if defined(__linux__) && !defined(IP_BIND_ADDRESS_NO_PORT)
 #define IP_BIND_ADDRESS_NO_PORT 24
 #endif
 
@@ -20,17 +25,73 @@ namespace fleetsim::net {
 
 namespace {
 
+#if defined(MSG_NOSIGNAL)
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr int kSendFlags = 0;  // macOS: SO_NOSIGPIPE is set on the socket instead
+#endif
+
 void configureStream(int fd) noexcept {
   const int one = 1;
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+#if defined(SO_NOSIGPIPE)
+  setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+}
+
+[[maybe_unused]] bool makeNonBlocking(int fd) noexcept {  // Linux uses SOCK_NONBLOCK instead
+  const int flags = fcntl(fd, F_GETFL, 0);
+  if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) return false;
+  return fcntl(fd, F_SETFD, FD_CLOEXEC) == 0;
 }
 
 int openStreamSocket(int family) noexcept {
+#if defined(SOCK_NONBLOCK) && defined(SOCK_CLOEXEC)
   const int fd = ::socket(family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   return fd < 0 ? -errno : fd;
+#else
+  const int fd = ::socket(family, SOCK_STREAM, 0);
+  if (fd < 0) return -errno;
+  if (!makeNonBlocking(fd)) {
+    const int err = errno;
+    ::close(fd);
+    return -err;
+  }
+  return fd;
+#endif
+}
+
+void setPort(Endpoint& ep, std::uint16_t port) noexcept {
+  if (ep.family() == AF_INET) {
+    reinterpret_cast<sockaddr_in*>(&ep.storage)->sin_port = htons(port);
+  } else if (ep.family() == AF_INET6) {
+    reinterpret_cast<sockaddr_in6*>(&ep.storage)->sin6_port = htons(port);
+  }
 }
 
 }  // namespace
+
+std::pair<std::uint16_t, std::uint16_t> ephemeralPortRange() noexcept {
+  unsigned lo = 0;
+  unsigned hi = 0;
+#if defined(__linux__)
+  if (FILE* f = std::fopen("/proc/sys/net/ipv4/ip_local_port_range", "r")) {
+    if (std::fscanf(f, "%u %u", &lo, &hi) != 2) lo = hi = 0;
+    std::fclose(f);
+  }
+#elif defined(__APPLE__)
+  int first = 0;
+  int last = 0;
+  std::size_t size = sizeof(int);
+  if (sysctlbyname("net.inet.ip.portrange.first", &first, &size, nullptr, 0) == 0 &&
+      sysctlbyname("net.inet.ip.portrange.last", &last, &size, nullptr, 0) == 0) {
+    lo = static_cast<unsigned>(first);
+    hi = static_cast<unsigned>(last);
+  }
+#endif
+  if (lo == 0 || hi <= lo || hi > 65535) return {49152, 65535};  // IANA dynamic range
+  return {static_cast<std::uint16_t>(lo), static_cast<std::uint16_t>(hi)};
+}
 
 std::uint16_t Endpoint::port() const noexcept {
   if (family() == AF_INET) return ntohs(reinterpret_cast<const sockaddr_in*>(&storage)->sin_port);
@@ -84,15 +145,25 @@ std::optional<Endpoint> resolve(const std::string& host, std::uint16_t port, std
   return ep;
 }
 
-int startConnect(const Endpoint& remote, const Endpoint* local) noexcept {
+int startConnect(const Endpoint& remote, const Endpoint* local, std::uint16_t localPort) noexcept {
   const int fd = openStreamSocket(remote.family());
   if (fd < 0) return fd;
   configureStream(fd);
 
   if (local != nullptr) {
+    Endpoint source = *local;
     const int one = 1;
-    setsockopt(fd, IPPROTO_IP, IP_BIND_ADDRESS_NO_PORT, &one, sizeof(one));
-    if (::bind(fd, local->addr(), local->length) < 0) {
+    if (localPort != 0) {
+      // Explicit port: O(1) bind, no kernel port search. SO_REUSEADDR lets a reconnect
+      // reuse its own port while the previous connection sits in TIME_WAIT.
+      setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+      setPort(source, localPort);
+    } else {
+#if defined(IP_BIND_ADDRESS_NO_PORT)
+      setsockopt(fd, IPPROTO_IP, IP_BIND_ADDRESS_NO_PORT, &one, sizeof(one));
+#endif
+    }
+    if (::bind(fd, source.addr(), source.length) < 0) {
       const int err = errno;
       ::close(fd);
       return -err;
@@ -128,14 +199,24 @@ int listenTcp(const Endpoint& local, int backlog) noexcept {
 }
 
 int acceptConnection(int listenFd) noexcept {
+#if defined(__linux__)
   const int fd = ::accept4(listenFd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
   if (fd < 0) return -errno;
+#else
+  const int fd = ::accept(listenFd, nullptr, nullptr);
+  if (fd < 0) return -errno;
+  if (!makeNonBlocking(fd)) {
+    const int err = errno;
+    ::close(fd);
+    return -err;
+  }
+#endif
   configureStream(fd);
   return fd;
 }
 
 ssize_t sendSome(int fd, const std::uint8_t* data, std::size_t len) noexcept {
-  const ssize_t n = ::send(fd, data, len, MSG_NOSIGNAL);
+  const ssize_t n = ::send(fd, data, len, kSendFlags);
   return n < 0 ? -errno : n;
 }
 
@@ -164,6 +245,15 @@ std::size_t raiseFdLimit(std::size_t wanted) noexcept {
   if (rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < wanted) {
     rlim_t target = static_cast<rlim_t>(wanted);
     if (rl.rlim_max != RLIM_INFINITY && target > rl.rlim_max) target = rl.rlim_max;
+#if defined(__APPLE__)
+    // macOS rejects soft limits above kern.maxfilesperproc even when the hard limit is "unlimited".
+    int perProc = 0;
+    std::size_t size = sizeof(perProc);
+    if (sysctlbyname("kern.maxfilesperproc", &perProc, &size, nullptr, 0) == 0 && perProc > 0 &&
+        target > static_cast<rlim_t>(perProc)) {
+      target = static_cast<rlim_t>(perProc);
+    }
+#endif
     rl.rlim_cur = target;
     setrlimit(RLIMIT_NOFILE, &rl);
     getrlimit(RLIMIT_NOFILE, &rl);

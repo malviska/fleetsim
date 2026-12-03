@@ -43,6 +43,21 @@ bool Simulator::prepare(std::string& error) {
     if (!local) return false;
     shared_.localAddresses.push_back(*local);
   }
+  if (!shared_.localAddresses.empty() && !cfg_.kernelPorts) {
+    const auto [lo, hi] = cfg_.sourcePortLo != 0
+                              ? std::pair{cfg_.sourcePortLo, cfg_.sourcePortHi}
+                              : net::ephemeralPortRange();
+    shared_.sourcePortLo = lo;
+    shared_.sourcePortHi = hi;
+    const std::size_t capacity =
+        (static_cast<std::size_t>(hi) - lo + 1) * shared_.localAddresses.size();
+    if (cfg_.devices > capacity) {
+      std::fprintf(stderr,
+                   "warning: %zu devices exceed %zu source (ip, port) pairs; add --bind "
+                   "addresses or widen --source-ports\n",
+                   cfg_.devices, capacity);
+    }
+  }
 
   if (!cfg_.replayFile.empty()) {
     ReplayLoadStats stats;
@@ -124,7 +139,10 @@ SimSummary Simulator::run(std::atomic<bool>& stop, std::ostream* out) {
          << (cfg_.heartbeat > 0 ? formatDuration(cfg_.heartbeat) : "off") << ", ramp-up "
          << (cfg_.rampUp > 0 ? formatCount(cfg_.rampUp) + "/s" : "unlimited");
     if (!shared_.localAddresses.empty()) {
-      *out << "\n         sources: " << shared_.localAddresses.size() << " addresses";
+      *out << "\n         sources: " << shared_.localAddresses.size() << " addresses, ports "
+           << (shared_.sourcePortLo ? std::to_string(shared_.sourcePortLo) + "-" +
+                                          std::to_string(shared_.sourcePortHi) + " per device"
+                                    : std::string("chosen by kernel"));
     }
     *out << "\n\n"
          << line("%8s %8s %8s %9s %10s %8s %9s %9s %9s %7s\n", "time", "online", "connect",

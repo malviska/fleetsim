@@ -1,10 +1,18 @@
 #pragma once
 
-#include <sys/epoll.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#if defined(__linux__)
+#define FLEETSIM_EPOLL 1
+#include <sys/epoll.h>
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+#define FLEETSIM_KQUEUE 1
+#include <sys/event.h>
+#else
+#error "fleetsim needs epoll (Linux) or kqueue (macOS/BSD)"
+#endif
 
 namespace fleetsim::net {
 
@@ -14,7 +22,8 @@ struct PollEvent {
   bool writable = false;   ///< also set on error/hang-up so connect completion sees it
 };
 
-/// Level-triggered epoll wrapper. One instance per thread; not thread-safe.
+/// Level-triggered readiness notification over epoll (Linux) or kqueue (macOS/BSD).
+/// One instance per thread; not thread-safe.
 class Poller {
  public:
   explicit Poller(std::size_t maxEvents = 1024);
@@ -35,7 +44,11 @@ class Poller {
 
  private:
   int fd_ = -1;
+#if FLEETSIM_EPOLL
   std::vector<epoll_event> events_;
+#else
+  std::vector<struct kevent> events_;
+#endif
 };
 
 }  // namespace fleetsim::net
